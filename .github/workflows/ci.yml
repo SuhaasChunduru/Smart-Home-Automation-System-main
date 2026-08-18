@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.11', '3.12']
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Run tests
+        run: pytest --cov=app --cov=store --cov=models --cov=voice_assistant --cov-report=term-missing
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t nexushome:ci .
+      - name: Boot it and check /healthz
+        run: |
+          docker run -d --name nexushome -p 8080:8080 -e SECRET_KEY=ci-test nexushome:ci
+          for i in $(seq 1 20); do
+            if curl -sf http://127.0.0.1:8080/healthz; then echo "healthy"; exit 0; fi
+            sleep 2
+          done
+          echo "service never became healthy"; docker logs nexushome; exit 1

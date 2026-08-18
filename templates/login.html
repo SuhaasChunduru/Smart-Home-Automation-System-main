@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sign in · Smart Home Control</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        .login-wrapper {
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        .login-card {
+            background: var(--card-background);
+            border-radius: var(--border-radius);
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+            padding: 40px;
+            width: 100%;
+            max-width: 400px;
+        }
+        .login-card h1 {
+            font-size: 1.6rem;
+            color: var(--primary-color);
+            margin-bottom: 6px;
+        }
+        .login-card p.subtitle {
+            color: var(--secondary-color);
+            margin-bottom: 28px;
+            font-size: 0.95rem;
+        }
+        .login-field { margin-bottom: 18px; }
+        .login-field label {
+            display: block;
+            font-weight: 600;
+            margin-bottom: 6px;
+            font-size: 0.9rem;
+        }
+        .login-field input {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #dee2e6;
+            border-radius: 6px;
+            font-size: 1rem;
+        }
+        .login-field input:focus {
+            outline: none;
+            border-color: var(--primary-color);
+        }
+        .login-btn {
+            width: 100%;
+            padding: 12px;
+            border: none;
+            border-radius: 6px;
+            background: var(--primary-color);
+            color: #fff;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: opacity var(--transition-speed);
+        }
+        .login-btn:hover { opacity: 0.9; }
+        .login-error {
+            background: #f8d7da;
+            color: #842029;
+            padding: 10px 12px;
+            border-radius: 6px;
+            margin-bottom: 18px;
+            font-size: 0.9rem;
+        }
+        .demo-hint {
+            margin-top: 24px;
+            padding: 14px;
+            background: var(--background-color);
+            border-radius: 6px;
+            font-size: 0.85rem;
+            color: var(--secondary-color);
+        }
+        .demo-hint code {
+            background: #fff;
+            padding: 2px 6px;
+            border-radius: 4px;
+            color: var(--text-color);
+        }
+    </style>
+</head>
+<body>
+    <div class="login-wrapper">
+        <div class="login-card">
+            <h1><i class="fas fa-house"></i> Smart Home Control</h1>
+            <p class="subtitle">Sign in to control the house.</p>
+
+            {% if error %}
+                <div class="login-error">{{ error }}</div>
+            {% endif %}
+
+            <form method="post" autocomplete="off">
+                <div class="login-field">
+                    <label for="username">Username</label>
+                    <input type="text" id="username" name="username" required autofocus>
+                </div>
+                <div class="login-field">
+                    <label for="password">Password</label>
+                    <input type="password" id="password" name="password" required>
+                </div>
+                <button type="submit" class="login-btn">Sign in</button>
+            </form>
+
+            {% if demo_mode %}
+                <div class="demo-hint">
+                    <strong>Demo account:</strong>
+                    <code>{{ demo_username }}</code> / <code>{{ demo_password }}</code><br>
+                    This is a public demo controlling simulated devices. Set
+                    <code>DEMO_MODE=0</code> to hide this notice.
+                </div>
+            {% endif %}
+        </div>
+    </div>
+</body>
+</html>

@@ -196,6 +196,12 @@ class VoiceControl {
     }
 
     setupSocketListeners() {
+        // Spoken commands are answered by the server's parser
+        this.socket.on('voice_response', (data) => {
+            this.addMessage('system', data.response);
+            this.updateStatus(data.response);
+        });
+
         // Listen for device state updates from the server
         this.socket.on('device_update', (data) => {
             console.log('Device update received:', data);
@@ -293,131 +299,13 @@ class VoiceControl {
     }
 
     processCommand(command) {
-        // Convert command to lowercase for easier matching
-        command = command.toLowerCase().trim();
-
-        // Room switching commands
-        if (command.includes('switch to') || command.includes('go to')) {
-            const roomMatch = command.match(/(?:switch|go) to (\w+)(?:\s*room)?/);
-            if (roomMatch) {
-                const targetRoom = this.findRoom(roomMatch[1]);
-                if (targetRoom) {
-                    this.navigateToRoom(targetRoom);
-                    this.currentRoom = targetRoom;
-                    return;
-                }
-            }
-            this.addMessage('system', 'Please specify a valid room (Living Room, Bedroom, or Kitchen)');
-            return;
-        }
-
-        // Process device commands
-        if (command.includes('turn on') || command.includes('turn off')) {
-            const state = command.includes('turn on');
-            let deviceName = command.replace(state ? 'turn on' : 'turn off', '').trim();
-            deviceName = deviceName.replace(/^(the|my)\s+/, '').trim();
-
-            // Try to find the device in the current room
-            const deviceId = this.findDeviceInCurrentRoom(deviceName);
-            
-            if (deviceId) {
-                // Update device state
-                this.toggleDevice(this.currentRoom, deviceId, state);
-                return;
-            } else {
-                const availableDevices = this.getAvailableDevices();
-                this.addMessage('system', `Device not found. Available devices in ${this.formatRoomName(this.currentRoom)}: ${availableDevices}`);
-                return;
-            }
-        }
-
-        // Check for AC power commands
-        if (command.match(/turn (on|off) (?:the )?(ac|air conditioner)/i)) {
-            const state = command.includes('turn on');
-            const room = this.findRoom(command) || this.currentRoom;
-            
-            this.socket.emit('device_control', {
-                room: room,
-                device: 'ac',
-                state: state,
-                type: 'ac'
-            });
-            
-            this.updateDeviceState(room, 'ac', state);
-            this.addMessage('system', `${state ? 'Turning on' : 'Turning off'} Air Conditioner in ${this.formatRoomName(room)}`);
-            return;
-        }
-
-        // Temperature control patterns
-        const tempPatterns = [
-            /(?:set|change|make|adjust|update).*(?:temperature|temp).*(?:to|at)\s*(\d+)\s*(?:degrees?|°)?/i,
-            /(?:temperature|temp).*(?:to|at)\s*(\d+)\s*(?:degrees?|°)?/i
-        ];
-
-        // Check for temperature commands
-        for (const pattern of tempPatterns) {
-            const match = command.match(pattern);
-            if (match) {
-                const temperature = parseInt(match[1]);
-                if (temperature >= 16 && temperature <= 30) {
-                    const room = this.findRoom(command) || this.currentRoom;
-                    if (room) {
-                        console.log('Processing temperature command:', {
-                            room,
-                            temperature,
-                            command
-                        });
-
-                        // Find the device container in the current room
-                        const roomSection = document.querySelector(`.room-devices[data-room="${room}"]`);
-                        if (roomSection) {
-                            const deviceContainer = roomSection.querySelector('.device[data-device="ac"]');
-                            if (deviceContainer) {
-                                // Update temperature display and slider
-                                const tempText = deviceContainer.querySelector('.temperature-text');
-                                const tempSlider = deviceContainer.querySelector('.temperature-slider');
-                                const toggleBtn = deviceContainer.querySelector('.toggle-input');
-                                
-                                if (tempText) tempText.textContent = `${temperature}°C`;
-                                if (tempSlider) tempSlider.value = temperature;
-                                if (toggleBtn) {
-                                    toggleBtn.checked = true;
-                                    deviceContainer.classList.add('active');
-                                }
-                                
-                                // Add animation classes
-                                deviceContainer.classList.add('updating');
-                                if (tempText) tempText.classList.add('updating');
-                                if (tempSlider) tempSlider.classList.add('temperature-updated');
-                                
-                                // Remove animation classes after animation completes
-                                setTimeout(() => {
-                                    deviceContainer.classList.remove('updating');
-                                    if (tempText) tempText.classList.remove('updating');
-                                    if (tempSlider) tempSlider.classList.remove('temperature-updated');
-                                }, 500);
-                            }
-                        }
-                        
-                        // Emit the socket event
-                        this.socket.emit('temperature_control', {
-                            room: room,
-                            device: `${room}-ac`,
-                            temperature: temperature,
-                            type: 'temperature'
-                        });
-                        
-                        this.addMessage('system', `Setting temperature to ${temperature}°C in ${this.formatRoomName(room)}`);
-                        return;
-                    }
-                } else {
-                    this.addMessage('error', 'Temperature must be between 16°C and 30°C');
-                    return;
-                }
-            }
-        }
-
-        this.addMessage('System', 'Command not recognized. Try "turn on/off [device]" or "switch to [room]"', 'error');
+        // Parsing lives on the server (voice_assistant.process_command) so the
+        // browser, the socket API and the REST API all agree on device state.
+        // The reply arrives back as a `voice_response` event.
+        this.socket.emit('voice_command', {
+            command: command,
+            room: this.currentRoom
+        });
     }
 
     findRoom(roomName) {
@@ -792,47 +680,8 @@ Say "help" anytime to see this list again.
 
     // Initialize device controls
     initializeDeviceControls() {
-        // Add click listeners to all device toggles
-        document.querySelectorAll('.device-toggle').forEach(toggle => {
-            toggle.addEventListener('change', (e) => {
-                const deviceCard = e.target.closest('.device-card');
-                if (deviceCard) {
-                    const room = deviceCard.dataset.room;
-                    const deviceId = deviceCard.dataset.deviceId;
-                    const category = deviceCard.dataset.category;
-                    const state = e.target.checked;
-
-                    this.socket.emit('device_control', {
-                        room: room,
-                        category: category,
-                        device_id: deviceId,
-                        state: state
-                    });
-
-                    this.updateDeviceState(room, deviceId, state);
-                }
-            });
-        });
-
-        // Add input listeners to all temperature sliders
-        document.querySelectorAll('.temperature-slider').forEach(slider => {
-            slider.addEventListener('input', (e) => {
-                const deviceCard = e.target.closest('.device-card');
-                if (deviceCard) {
-                    const room = deviceCard.dataset.room;
-                    const deviceId = deviceCard.dataset.deviceId;
-                    const temperature = parseInt(e.target.value);
-
-                    this.socket.emit('temperature_control', {
-                        room: room,
-                        device_id: deviceId,
-                        temperature: temperature
-                    });
-
-                    this.updateTemperatureUI(room, deviceId, temperature);
-                }
-            });
-        });
+        // Intentionally empty: RoomControl binds the toggles and sliders.
+        // VoiceControl only handles speech and the resulting server events.
     }
 
     // Add a new method to handle room navigation
@@ -985,23 +834,8 @@ Say "help" anytime to see this list again.
 
     // Add this method to initialize temperature controls
     initializeTemperatureControls() {
-        const tempSlider = document.querySelector('.temperature-slider');
-        const tempDisplay = document.querySelector('.temperature-text');
-        
-        if (tempSlider && tempDisplay) {
-            tempSlider.addEventListener('input', (e) => {
-                const temperature = parseInt(e.target.value);
-                tempDisplay.textContent = `${temperature}°C`;
-                
-                // Emit temperature change event
-                this.socket.emit('temperature_control', {
-                    room: this.currentRoom,
-                    device: `${this.currentRoom}-ac`,
-                    temperature: temperature,
-                    type: 'temperature'
-                });
-            });
-        }
+        // RoomControl owns all DOM control listeners; binding them here too
+        // made every slider emit the same event twice.
     }
 
     // Update the current room when room is switched
@@ -1011,11 +845,8 @@ Say "help" anytime to see this list again.
     }
 }
 
-// Initialize voice control when the page loads
-document.addEventListener('DOMContentLoaded', () => {
-    const socket = io();
-    window.voiceControl = new VoiceControl(socket);
-});
+// Bootstrapping happens once in templates/index.html (see the note in
+// room-control.js) - a second instance here doubled every voice command.
 
 // Add this to your CSS styles
 const style = document.createElement('style');

@@ -20,6 +20,12 @@
                     <i class="fas fa-plus"></i>
                     Add Room
                 </button>
+                <form action="{{ url_for('main.logout') }}" method="post" class="logout-form">
+                    <button type="submit" class="btn btn-secondary" title="Signed in as {{ username }}">
+                        <i class="fas fa-right-from-bracket"></i>
+                        Sign out
+                    </button>
+                </form>
             </div>
         </header>
 
@@ -299,6 +305,14 @@
                     </div>
                 </section>
 
+                <!-- Activity Section -->
+                <section class="activity-section">
+                    <h2>Activity</h2>
+                    <div id="activityFeed" class="activity-feed">
+                        <!-- Populated from the server's persisted activity log -->
+                    </div>
+                </section>
+
                 <!-- Virtual Room Section -->
                 <section class="virtual-room-section">
                     <h2>Virtual Room</h2>
@@ -453,8 +467,10 @@
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             const socket = io();
-            const roomControl = new RoomControl();
-            const voiceControl = new VoiceControl(socket);
+            // RoomControl was previously constructed without the socket, which
+            // made every this.socket call throw and killed the whole class.
+            window.roomControl = new RoomControl(socket);
+            window.voiceControl = new VoiceControl(socket);
         });
     </script>
 </body>

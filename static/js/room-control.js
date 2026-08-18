@@ -302,48 +302,64 @@ class RoomControl {
     }
 
     initializeDeviceControls() {
-        // Toggle device controls
-        document.querySelectorAll('.toggle-input').forEach(toggle => {
+        // Two kinds of markup carry a toggle: .device-card[data-device-id] and
+        // the climate blocks .device[data-device]. resolveDeviceElement()
+        // normalises both into {room, deviceId}.
+        document.querySelectorAll('.toggle-input, .device-toggle').forEach(toggle => {
+            // switchRoom() re-runs this so dynamically added rooms get wired up;
+            // the guard stops one click from emitting once per room switch.
+            if (toggle.dataset.controlBound) return;
+            toggle.dataset.controlBound = 'true';
+
             toggle.addEventListener('change', (e) => {
-                const device = e.target.closest('.device');
-                const deviceId = device.getAttribute('data-device');
-                const room = device.closest('.room-devices').getAttribute('data-room');
-                const isOn = e.target.checked;
+                const target = this.resolveDeviceElement(e.target);
+                if (!target || !target.deviceId) return;
 
                 this.socket.emit('device_control', {
-                    room,
-                    device: deviceId,
-                    state: isOn
+                    room: target.room,
+                    device_id: target.deviceId,
+                    state: e.target.checked
                 });
-
-                // Update virtual room device state
-                if (room === this.currentRoom) {
-                    const virtualDevice = document.querySelector(`.virtual-room .device-icon[data-device="${deviceId}"]`);
-                    if (virtualDevice) {
-                        if (isOn) {
-                            virtualDevice.classList.add('active');
-                        } else {
-                            virtualDevice.classList.remove('active');
-                        }
-                    }
-                }
             });
         });
 
-        // Temperature controls
         document.querySelectorAll('.temperature-slider').forEach(slider => {
+            if (slider.dataset.controlBound) return;
+            slider.dataset.controlBound = 'true';
+
             slider.addEventListener('input', (e) => {
-                const device = e.target.closest('.device');
-                const room = device.closest('.room-devices').getAttribute('data-room');
-                const temperature = e.target.value;
-                
-                this.updateTemperatureDisplay(room, temperature);
+                const target = this.resolveDeviceElement(e.target);
+                if (!target) return;
+
+                const temperature = parseInt(e.target.value, 10);
+                this.updateTemperatureDisplay(target.room, temperature);
                 this.socket.emit('temperature_control', {
-                    room,
-                    temperature: parseInt(temperature)
+                    room: target.room,
+                    device_id: target.deviceId || 'ac',
+                    temperature: temperature
                 });
             });
         });
+    }
+
+    resolveDeviceElement(el) {
+        const card = el.closest('.device-card');
+        if (card) {
+            return {
+                room: card.dataset.room || this.currentRoom,
+                deviceId: card.dataset.deviceId
+            };
+        }
+
+        const device = el.closest('.device');
+        if (device) {
+            const roomSection = device.closest('.room-devices');
+            return {
+                room: (roomSection && roomSection.dataset.room) || this.currentRoom,
+                deviceId: device.dataset.device
+            };
+        }
+        return null;
     }
 
     updateTemperatureDisplay(room, temperature) {
@@ -367,12 +383,22 @@ class RoomControl {
             this.updateRoomStatus();
         });
 
+        // states is {room: {deviceId: {value, type, temperature?}}}
         this.socket.on('device_states', (states) => {
-            Object.entries(states).forEach(([device, state]) => {
-                const [room, deviceName] = device.split('-');
-                this.updateDeviceUI(device, room, state.value, state.type);
+            Object.entries(states).forEach(([room, devices]) => {
+                Object.entries(devices).forEach(([deviceId, state]) => {
+                    this.updateDeviceUI(deviceId, room, state.value, 'toggle');
+                    if (typeof state.temperature === 'number') {
+                        this.updateDeviceUI(deviceId, room, state.temperature, 'temperature');
+                    }
+                });
             });
             this.updateRoomStatus();
+        });
+
+        this.socket.on('temperature_update', (data) => {
+            this.updateDeviceUI(data.device, data.room, data.temperature, 'temperature');
+            this.updateTemperatureDisplay(data.room, data.temperature);
         });
 
         this.socket.on('activity_log', (activity) => {
@@ -434,39 +460,39 @@ class RoomControl {
     initializeAnimations() {
         // Add hover effects to cards
         document.addEventListener('mouseenter', (e) => {
-            if (e.target.classList.contains('device-card')) {
+            if (e.target.classList && e.target.classList.contains('device-card')) {
                 e.target.classList.add('card-hover');
             }
         }, true);
         
         document.addEventListener('mouseleave', (e) => {
-            if (e.target.classList.contains('device-card')) {
+            if (e.target.classList && e.target.classList.contains('device-card')) {
                 e.target.classList.remove('card-hover');
             }
         }, true);
         
         // Add hover effects to room cards
         document.addEventListener('mouseenter', (e) => {
-            if (e.target.classList.contains('room-card')) {
+            if (e.target.classList && e.target.classList.contains('room-card')) {
                 e.target.classList.add('room-card-hover');
             }
         }, true);
         
         document.addEventListener('mouseleave', (e) => {
-            if (e.target.classList.contains('room-card')) {
+            if (e.target.classList && e.target.classList.contains('room-card')) {
                 e.target.classList.remove('room-card-hover');
             }
         }, true);
         
         // Add hover effects to action buttons
         document.addEventListener('mouseenter', (e) => {
-            if (e.target.classList.contains('btn-action')) {
+            if (e.target.classList && e.target.classList.contains('btn-action')) {
                 e.target.classList.add('btn-action-hover');
             }
         }, true);
         
         document.addEventListener('mouseleave', (e) => {
-            if (e.target.classList.contains('btn-action')) {
+            if (e.target.classList && e.target.classList.contains('btn-action')) {
                 e.target.classList.remove('btn-action-hover');
             }
         }, true);
@@ -570,36 +596,43 @@ class RoomControl {
     }
 
     updateDeviceUI(device, room, value, type = 'toggle') {
-        const deviceElement = document.querySelector(`[data-device-id="${device}"]`);
-        if (deviceElement) {
-            if (type === 'toggle') {
-                const toggle = deviceElement.querySelector('.device-toggle');
-                if (toggle) {
-                    toggle.checked = value;
-                    
-                    // Add animation class
-                    deviceElement.classList.add('device-updated');
-                    setTimeout(() => {
-                        deviceElement.classList.remove('device-updated');
-                    }, 500);
-                }
-            } else if (type === 'temperature') {
-                const slider = deviceElement.querySelector('.temperature-slider');
-                const display = deviceElement.querySelector('.temperature-display');
-                if (slider) {
-                    slider.value = value;
-                }
-                if (display) {
-                    display.textContent = `${value}°C`;
-                    
-                    // Add animation class
-                    deviceElement.classList.add('device-updated');
-                    setTimeout(() => {
-                        deviceElement.classList.remove('device-updated');
-                    }, 500);
-                }
+        const deviceElement = this.findDeviceElement(room, device);
+        if (!deviceElement) return;
+
+        if (type === 'temperature') {
+            const slider = deviceElement.querySelector('.temperature-slider');
+            const display = deviceElement.querySelector('.temperature-text');
+            if (slider) slider.value = value;
+            if (display) display.textContent = `${value}°C`;
+        } else {
+            const toggle = deviceElement.querySelector('.toggle-input, .device-toggle');
+            if (toggle) toggle.checked = Boolean(value);
+            deviceElement.classList.toggle('active', Boolean(value));
+        }
+
+        deviceElement.classList.add('device-updated');
+        setTimeout(() => deviceElement.classList.remove('device-updated'), 500);
+
+        if (room === this.currentRoom && type !== 'temperature') {
+            const virtualDevice = document.querySelector(
+                `.virtual-room .device-icon[data-device="${device}"]`);
+            if (virtualDevice) {
+                virtualDevice.classList.toggle('active', Boolean(value));
             }
         }
+    }
+
+    // Device ids repeat across rooms (every room has a "main-light"), so the
+    // lookup must always be scoped by room.
+    findDeviceElement(room, device) {
+        const card = document.querySelector(
+            `.device-card[data-room="${room}"][data-device-id="${device}"]`);
+        if (card) return card;
+
+        const roomSection = document.querySelector(`.room-devices[data-room="${room}"]`);
+        return roomSection
+            ? roomSection.querySelector(`.device[data-device="${device}"]`)
+            : null;
     }
 
     updateRoomStatus() {
@@ -645,39 +678,46 @@ class RoomControl {
     }
 
     addActivityItem(message, source) {
-        const now = new Date();
-        const time = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        
-        const activityItem = document.createElement('div');
-        activityItem.className = 'activity-item';
-        
-        const icon = source === 'voice' ? 'fa-microphone' : 
-                    source === 'system' ? 'fa-cog' : 'fa-hand-pointer';
-        
-        activityItem.innerHTML = `
-            <div class="activity-icon">
-                <i class="fas ${icon}"></i>
-            </div>
-            <div class="activity-details">
-                <p>${message}</p>
-                <span class="activity-time">${time}</span>
-            </div>
-        `;
-        
-        // Add animation class
-        activityItem.classList.add('activity-fade-in');
-        
-        // Add to the top of the feed
-        this.activityFeed.insertBefore(activityItem, this.activityFeed.firstChild);
-        
-        // Remove animation class after animation completes
-        setTimeout(() => {
-            activityItem.classList.remove('activity-fade-in');
-        }, 500);
-        
-        // Limit the number of items in the feed
+        // The feed is optional markup; without this guard every activity event
+        // threw and took the rest of the socket handler down with it.
+        if (!this.activityFeed) return;
+
+        // Some callers pass the whole activity object.
+        if (message && typeof message === 'object') {
+            source = message.source;
+            message = message.message;
+        }
+
+        const time = new Date().toLocaleTimeString([], {
+            hour: '2-digit', minute: '2-digit'
+        });
+        const icon = source === 'voice' ? 'fa-microphone'
+            : source === 'system' ? 'fa-cog' : 'fa-hand-pointer';
+
+        const item = document.createElement('div');
+        item.className = 'activity-item activity-fade-in';
+
+        const details = document.createElement('div');
+        details.className = 'activity-details';
+        const iconEl = document.createElement('i');
+        iconEl.className = `fas ${icon} activity-icon`;
+        const text = document.createElement('span');
+        // textContent, not innerHTML: activity messages can contain a username.
+        text.textContent = message;
+        details.appendChild(iconEl);
+        details.appendChild(text);
+
+        const stamp = document.createElement('span');
+        stamp.className = 'activity-source';
+        stamp.textContent = `${source || 'system'} · ${time}`;
+
+        item.appendChild(details);
+        item.appendChild(stamp);
+
+        this.activityFeed.insertBefore(item, this.activityFeed.firstChild);
+
         const items = this.activityFeed.querySelectorAll('.activity-item');
-        if (items.length > 10) {
+        if (items.length > 20) {
             this.activityFeed.removeChild(items[items.length - 1]);
         }
     }
@@ -724,8 +764,7 @@ class RoomControl {
     }
 }
 
-// Initialize room control when the page loads
-document.addEventListener('DOMContentLoaded', () => {
-    const socket = io();
-    new RoomControl(socket);
-}); 
+// Bootstrapping happens once in templates/index.html so that RoomControl and
+// VoiceControl share a single socket. Instantiating here as well produced two
+// of every controller (and two socket connections), which doubled every event.
+ 
